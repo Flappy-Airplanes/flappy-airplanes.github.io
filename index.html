@@ -46,7 +46,7 @@
 
         <div class="hud" id="hud" hidden>
           <div class="hud-tl">
-            <div class="lvl-badge"><span class="lbl">LEVEL</span><b id="hudLevel">01</b><span class="of" id="hudOf">/20</span></div>
+            <div class="lvl-badge"><span class="lbl">LEVEL</span><b id="hudLevel">01</b><span class="of" id="hudOf">/200</span></div>
             <div class="lvl-meta">
               <div class="lvl-name" id="hudName">—</div>
               <div class="hud-chips"><span id="hudG">g —</span><span id="hudWho">—</span></div>
@@ -79,9 +79,9 @@
 
         <div class="splash" id="splash">
           <div class="splash-card">
-            <div class="kicker">20 levels · partial observability · hidden fuel abundance</div>
+            <div class="kicker">200 levels · 10 difficulty tiers · hidden fuel abundance</div>
             <h2>How far can your policy fly?</h2>
-            <p>Submit one Python file defining <code>Policy</code>. The testbed flies it through all 20 levels and reports how much of each course it completed.</p>
+            <p>Submit one Python file defining <code>Policy</code>. The testbed flies it through all 200 levels, from gentle breezes to the storm, and reports how much of each course it completed, tier by tier.</p>
             <div class="splash-actions">
               <button class="btn primary" id="splashRun"><svg><use href="#i-play"/></svg>Run baseline policy</button>
               <button class="btn glass" id="splashPlay"><svg><use href="#i-game"/></svg>Play it yourself</button>
@@ -109,6 +109,7 @@
         <button class="btn subtle" id="skipBtn"><svg><use href="#i-skip"/></svg>Skip to report</button>
       </div>
 
+      <div class="tiers" id="tierBar"></div>
       <div class="strip" id="levelStrip"></div>
     </section>
 
@@ -154,7 +155,7 @@
           <div class="stat"><span>Completion</span><b id="statComp">–</b></div>
           <div class="stat"><span>Distance</span><b id="statDist">–</b></div>
         </div>
-        <div class="levels" id="levelTable"><div class="empty">Submit a policy to start the 20-level run.</div></div>
+        <div class="levels" id="levelTable"><div class="empty">Submit a policy to start the 200-level run.</div></div>
         <pre class="err" id="runErr" hidden></pre>
         <div class="run-actions">
           <button class="btn subtle" id="stopBtn" disabled><svg><use href="#i-stop"/></svg>Stop</button>
@@ -187,6 +188,7 @@
           <div><span>Eval time</span><b id="mTime">–</b></div>
         </div>
       </div>
+      <div class="m-sub">Mean completion by difficulty tier <span>(20 levels each · click a bar to replay that tier)</span></div>
       <div class="m-bars" id="mBars"></div>
       <div class="m-table-wrap"><table class="m-table" id="mTable"></table></div>
       <div class="modal-actions">

@@ -25,18 +25,26 @@ from .config import DEFAULT_CONFIG, GameConfig
 ROOT = Path(__file__).resolve().parent.parent
 LEVELS_DIR = ROOT / "levels"
 
-NUM_LEVELS = 20
-LEVEL_SEED_BASE = 238_000      # test levels:  238001 .. 238020
+NUM_TIERS = 10                 # difficulty tiers
+LEVELS_PER_TIER = 20
+NUM_LEVELS = NUM_TIERS * LEVELS_PER_TIER     # 200 test levels
+LEVEL_SEED_BASE = 238_000      # test levels:  238001 .. 238200
 TRAIN_SEED_BASE = 1_000_000    # training pool
 VAL_SEED_BASE = 2_000_000      # validation pool
 
-LEVEL_NAMES = [
-    "Morning Breeze", "Cloud Nine", "Paper Kite", "Tailwind", "Blue Yonder",
-    "Golden Hour", "Amber Alley", "Dusk Patrol", "Ember Sky", "Last Light",
-    "Moonlit Mile", "Starfield", "Neon Canyon", "Midnight Run", "Owl's Pass",
-    "Thunderhead", "Squall Line", "Eye of the Storm", "Lightning Gate", "The Gauntlet",
-]
 THEMES = ["day", "sunset", "night", "storm"]
+# one name and background theme per tier; level j of a tier is "<name> j"
+TIER_NAMES = [
+    "Morning Breeze", "Paper Kite", "Blue Yonder", "Golden Hour", "Ember Sky",
+    "Moonlit Mile", "Starfield", "Neon Canyon", "Thunderhead", "The Gauntlet",
+]
+TIER_THEMES = ["day", "day", "day", "sunset", "sunset",
+               "night", "night", "night", "storm", "storm"]
+
+
+def tier_of(level):
+    """Tier 1..NUM_TIERS of test level 1..NUM_LEVELS."""
+    return (int(level) - 1) // LEVELS_PER_TIER + 1
 
 
 @dataclass
@@ -50,7 +58,8 @@ class Course:
     fuel: list = field(default_factory=list)        # [[x, y_fuel], ...]
     difficulty: float = 0.5
     theme: str = "day"
-    level: int = 0                # 1..20 for test levels, 0 otherwise
+    level: int = 0                # 1..200 for test levels, 0 otherwise
+    tier: int = 0                 # 1..10 for test levels, 0 otherwise
 
     # ---- per-slot views -------------------------------------------------
     def gap_array(self):
@@ -73,7 +82,7 @@ class Course:
     # ---- serialisation --------------------------------------------------
     def to_dict(self):
         return {
-            "level": self.level, "name": self.name, "theme": self.theme,
+            "level": self.level, "tier": self.tier, "name": self.name, "theme": self.theme,
             "seed": self.seed, "difficulty": self.difficulty,
             "L": self.L, "g": self.g, "p": self.p,
             "obstacles": self.obstacles, "fuel": self.fuel,
@@ -86,7 +95,7 @@ class Course:
             obstacles=[list(o) for o in d["obstacles"]],
             fuel=[list(f) for f in d["fuel"]],
             difficulty=d.get("difficulty", 0.5), theme=d.get("theme", "day"),
-            level=d.get("level", 0),
+            level=d.get("level", 0), tier=d.get("tier", 0),
         )
 
     def save(self, path):
@@ -190,18 +199,27 @@ def generate_course(seed, difficulty=0.5, cfg: GameConfig = DEFAULT_CONFIG,
     )
 
 
-# ---- the 20 fixed test levels ------------------------------------------
+# ---- the 200 fixed test levels (10 tiers x 20) -------------------------
 def make_level(i, cfg: GameConfig = DEFAULT_CONFIG):
-    """Test level i in 1..20 (difficulty ramps from 0 to 1)."""
+    """Test level i in 1..200.  Difficulty ramps linearly from 0 to 1, so tier k
+    (levels 20(k-1)+1 .. 20k) covers difficulty roughly [(k-1)/10, k/10]."""
     d = (i - 1) / (NUM_LEVELS - 1)
-    return generate_course(
+    t = tier_of(i)
+    j = (i - 1) % LEVELS_PER_TIER + 1
+    c = generate_course(
         seed=LEVEL_SEED_BASE + i, difficulty=d, cfg=cfg,
-        name=LEVEL_NAMES[i - 1], theme=THEMES[(i - 1) // 5], level=i,
+        name=f"{TIER_NAMES[t - 1]} {j}", theme=TIER_THEMES[t - 1], level=i,
     )
+    c.tier = t
+    return c
+
+
+def level_path(i):
+    return LEVELS_DIR / f"level_{int(i):03d}.json"
 
 
 def load_level(i):
-    path = LEVELS_DIR / f"level_{i:02d}.json"
+    path = level_path(i)
     if path.exists():
         return Course.load(path)
     return make_level(i)

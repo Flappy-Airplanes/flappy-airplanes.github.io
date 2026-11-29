@@ -17,6 +17,10 @@
   const pct = (x) => (100 * x).toFixed(1) + '%';
   // download link for a run's JSONL (the static GitHub Pages build overrides this)
   const rawUrl = (id) => (window.FA_RAW_URL ? window.FA_RAW_URL(id) : `/api/runs/${encodeURIComponent(id)}/raw`);
+  const TIER_SIZE = 20;
+  const tierOf = (lv) => Math.floor((lv - 1) / TIER_SIZE) + 1;
+  const tierName = (t) => { const c = S.levels[(t - 1) * TIER_SIZE]; return c ? c.name.replace(/\s+\d+$/, '') : 'Tier ' + t; };
+  const numTiers = () => Math.max(1, Math.ceil(S.levels.length / TIER_SIZE));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const S = {
@@ -31,6 +35,7 @@
     sensors: store.get('sensors', false),
     reveal: store.get('reveal', true),
     manual: null, demo: null, pollTimer: null, reportShown: false,
+    tier: 1,                    // difficulty tier shown in the level strip
   };
 
   const renderer = new FA.Renderer($('game'));
@@ -168,7 +173,7 @@
   }
 
   // ------------------------------------------------------------------ demo (attract mode)
-  const DEMO_LEVELS = [0, 5, 10, 15];
+  const DEMO_LEVELS = [0, 60, 100, 160];   // one per theme: day, sunset, night, storm
   function startDemo() {
     setMode('demo');
     hideBanner();
@@ -210,7 +215,8 @@
   function expectedCount() {
     const run = S.run;
     if (run && run.meta && run.meta.levels) return run.meta.levels.length;
-    return run ? Math.max(run.results.length, 20) : 20;
+    const n = S.levels.length || 200;
+    return run ? Math.max(run.results.length, n) : n;
   }
 
   function startReplay() {
@@ -232,8 +238,10 @@
     renderer.clearEffects();
     S.pb = makePb(course, res.traj, res.collected, { result: res, idx: i, phase: 'intro', phaseT: 1.5 });
     updateHudStatic(course, (S.run.meta && S.run.meta.policy) || 'policy');
-    setText('hudOf', '/' + expectedCount());
-    showBanner(`LEVEL ${res.level}`, course.name, `gravity ${course.g.toFixed(3)} · ${course.L} slots`, 'intro');
+    setText('hudOf', '/' + S.levels.length);
+    S.tier = tierOf(course.level);
+    S.scrollToPlaying = true;
+    showBanner(`LEVEL ${res.level} · TIER ${tierOf(res.level)}`, course.name, `gravity ${course.g.toFixed(3)} · ${course.L} slots`, 'intro');
     renderStrip();
     renderRunCard();
     updateStatusChip();
@@ -347,8 +355,10 @@
     S.manual = { sim, levelIdx, acc: 0, flapQ: false };
     S.pb = makePb(course, sim.traj, [], { phase: 'intro' });
     updateHudStatic(course, 'you · SPACE to flap');
-    setText('hudOf', '/20');
-    showBanner(`LEVEL ${course.level}`, course.name, 'Press SPACE, ↑ or click to flap', 'intro');
+    setText('hudOf', '/' + S.levels.length);
+    S.tier = tierOf(course.level);
+    renderStrip();
+    showBanner(`LEVEL ${course.level} · TIER ${tierOf(course.level)}`, course.name, 'Press SPACE, ↑ or click to flap', 'intro');
     setStatus('manual', 'Manual play');
   }
   function stopManual() { S.manual = null; }
@@ -502,12 +512,54 @@
     return r.completion >= 0.5 ? 'partial' : 'failed';
   }
 
-  function renderStrip() {
-    const box = $('levelStrip');
-    const n = 20;
-    if (box.children.length !== n) {
+  function tierStats(run, t) {
+    if (!run) return null;
+    const rs = run.results.filter((r, i) => tierOf(r.level) === t && S.revealed.has(i));
+    if (!rs.length) return null;
+    const ids = run.meta && run.meta.levels ? run.meta.levels.filter((lv) => tierOf(lv) === t).length : TIER_SIZE;
+    const n = Math.max(rs.length, ids || TIER_SIZE);
+    return { n, shown: rs.length, cleared: rs.filter((r) => r.completed).length,
+             mean: rs.reduce((a, r) => a + r.completion, 0) / n };
+  }
+
+  function renderTierBar() {
+    const box = $('tierBar');
+    const T = numTiers();
+    if (box.children.length !== T) {
       box.innerHTML = '';
-      for (let i = 0; i < n; i++) {
+      for (let t = 1; t <= T; t++) {
+        const el = document.createElement('div');
+        el.className = 'tier';
+        const c = S.levels[(t - 1) * TIER_SIZE];
+        el.dataset.theme = c ? c.theme : 'day';
+        const lo = (t - 1) * TIER_SIZE + 1, hi = Math.min(t * TIER_SIZE, S.levels.length);
+        el.title = `Tier ${t} · ${tierName(t)} · levels ${lo}–${hi}`;
+        el.innerHTML = `<span class="tk">TIER ${t}</span><span class="tn">${esc(tierName(t))}</span><span class="tp">–</span><i class="tf"></i>`;
+        el.addEventListener('click', () => { S.tier = t; renderStrip(); });
+        box.appendChild(el);
+      }
+    }
+    for (let t = 1; t <= T; t++) {
+      const el = box.children[t - 1];
+      const st = tierStats(S.run, t);
+      let cls = 'tier' + (t === S.tier ? ' on' : '');
+      if (st) cls += ' ' + (st.mean >= 0.999 ? 'cleared' : st.mean >= 0.5 ? 'partial' : 'failed');
+      if (el.className !== cls) el.className = cls;
+      el.querySelector('.tp').textContent = st ? `${Math.round(st.mean * 100)}% · ${st.cleared}/${st.n}` : '–';
+      el.querySelector('.tf').style.width = st ? st.mean * 100 + '%' : '0%';
+    }
+  }
+
+  function renderStrip() {
+    renderTierBar();
+    const box = $('levelStrip');
+    const base = (S.tier - 1) * TIER_SIZE;
+    const n = Math.max(0, Math.min(TIER_SIZE, S.levels.length - base));
+    if (box.dataset.tier !== String(S.tier) || box.children.length !== n) {
+      box.dataset.tier = String(S.tier);
+      box.innerHTML = '';
+      for (let k = 0; k < n; k++) {
+        const i = base + k;
         const t = document.createElement('div');
         t.className = 'tile';
         t.dataset.theme = S.levels[i] ? S.levels[i].theme : 'day';
@@ -528,9 +580,9 @@
     const run = S.run;
     const byLevel = {};
     if (run) run.results.forEach((r, i) => { byLevel[r.level] = { r, i }; });
-    for (let i = 0; i < n; i++) {
-      const t = box.children[i];
-      const e = byLevel[i + 1];
+    for (let k = 0; k < n; k++) {
+      const t = box.children[k];
+      const e = byLevel[base + k + 1];
       let cls = 'tile';
       let label = '';
       let w = 0;
@@ -565,9 +617,17 @@
     $('statComp').textContent = shown.length ? pct(meanAll) : '–';
     $('statDist').textContent = shown.length ? shown.reduce((a, r) => a + r.distance, 0).toLocaleString() : '–';
 
-    const ids = (run.meta && run.meta.levels) || Array.from({ length: 20 }, (_, i) => i + 1);
+    const ids = (run.meta && run.meta.levels) || Array.from({ length: S.levels.length }, (_, i) => i + 1);
     let html = '';
+    let curTier = 0;
     ids.forEach((lv, i) => {
+      const t = tierOf(lv);
+      if (t !== curTier) {
+        curTier = t;
+        const st = tierStats(run, t);
+        html += `<div class="lhead" data-i="${i}"><b>TIER ${t}</b><span>${esc(tierName(t))}</span>` +
+          `<span class="ts">${st ? `${pct(st.mean)} · ${st.cleared}/${st.n}` : ''}</span></div>`;
+      }
       const course = S.levels[lv - 1];
       const r = run.results[i];
       const playing = r && S.mode === 'replay' && S.pb && S.pb.idx === i && !S.reportShown;
@@ -578,11 +638,21 @@
       else if (r) { pc = 'ready'; }
       else if (run.status === 'running') { pc = '<span class="dots"></span>'; }
       else { pc = '—'; }
-      html += `<div class="${cls}" data-i="${i}"><span class="n">${String(lv).padStart(2, '0')}</span>` +
+      html += `<div class="${cls}" data-i="${i}"><span class="n">${lv}</span>` +
         `<span class="nm">${esc(course ? course.name : 'Level ' + lv)}</span>` +
         `<span class="bar"><i style="width:${w}%"></i></span><span class="pc">${pc}</span><span class="st">${st}</span></div>`;
     });
+    const keep = table.scrollTop;
     table.innerHTML = html;
+    table.scrollTop = keep;
+    if (S.scrollToPlaying) {
+      const row = table.querySelector('.lrow.playing');
+      if (row) {
+        S.scrollToPlaying = false;
+        const top = row.offsetTop - table.offsetTop;
+        if (top < table.scrollTop + 30 || top > table.scrollTop + table.clientHeight - 30) table.scrollTop = Math.max(0, top - 60);
+      }
+    }
   }
 
   async function refreshBoard() {
@@ -625,20 +695,40 @@
     fg.style.strokeDashoffset = '314.16';
     requestAnimationFrame(() => requestAnimationFrame(() => { fg.style.strokeDashoffset = String(314.16 * (1 - sum.mean_completion)); }));
 
-    $('mBars').innerHTML = res.map((r, i) =>
-      `<div class="b ${classify(r)}" data-i="${i}" title="Level ${r.level} · ${esc(r.name)} · ${pct(r.completion)}"><i style="height:0%"></i><span>${r.level}</span></div>`).join('');
+    const tiers = [];
+    res.forEach((r, i) => {
+      const t = tierOf(r.level);
+      let g = tiers.find((x) => x.t === t);
+      if (!g) { g = { t, first: i, rs: [] }; tiers.push(g); }
+      g.rs.push(r);
+    });
+    tiers.sort((a, b) => a.t - b.t);
+    tiers.forEach((g) => {
+      const ids = run.meta && run.meta.levels ? run.meta.levels.filter((lv) => tierOf(lv) === g.t).length : TIER_SIZE;
+      g.n = Math.max(g.rs.length, ids || TIER_SIZE);
+      g.mean = g.rs.reduce((a, r) => a + r.completion, 0) / g.n;
+      g.cleared = g.rs.filter((r) => r.completed).length;
+    });
+    const tcls = (m) => (m >= 0.999 ? 'cleared' : m >= 0.5 ? 'partial' : 'failed');
+    $('mBars').innerHTML = tiers.map((g) =>
+      `<div class="b ${tcls(g.mean)}" data-i="${g.first}" title="Tier ${g.t} · ${esc(tierName(g.t))} · ${pct(g.mean)} · cleared ${g.cleared}/${g.n}">` +
+      `<i style="height:0%"></i><em>${Math.round(g.mean * 100)}%</em><span>T${g.t}</span></div>`).join('');
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      $('mBars').querySelectorAll('.b').forEach((el, i) => { el.querySelector('i').style.height = Math.max(2, res[i].completion * 100) + '%'; });
+      $('mBars').querySelectorAll('.b').forEach((el, k) => {
+        const h = Math.max(2, tiers[k].mean * 100);
+        el.querySelector('i').style.height = h + '%';
+        el.querySelector('em').style.top = `calc(${100 - h}% - 15px)`;
+      });
     }));
 
     const rows = res.map((r) => {
       const result = r.completed ? 'cleared' : (CRASH_TEXT[r.crash] || r.crash || '').toLowerCase();
-      return `<tr class="${classify(r)}"><td class="num">${r.level}</td><td>${esc(r.name)}</td>` +
+      return `<tr class="${classify(r)}"><td class="num">${r.level}</td><td class="num">${tierOf(r.level)}</td><td>${esc(r.name)}</td>` +
         `<td class="num">${r.g.toFixed(3)}</td><td class="num">${r.p.toFixed(3)}</td><td class="num">${r.distance} / ${r.L}</td>` +
         `<td class="num">${pct(r.completion)}</td><td class="num">${r.fuel_collected} / ${r.fuel_passed}</td>` +
         `<td class="num">${r.flaps}</td><td class="num">${r.ms_per_step.toFixed(2)}</td><td class="res">${esc(result)}</td></tr>`;
     }).join('');
-    $('mTable').innerHTML = `<thead><tr><th class="num">#</th><th>Level</th><th class="num">g</th><th class="num" title="hidden fuel abundance, revealed after the run">p</th>` +
+    $('mTable').innerHTML = `<thead><tr><th class="num">#</th><th class="num">Tier</th><th>Level</th><th class="num">g</th><th class="num" title="hidden fuel abundance, revealed after the run">p</th>` +
       `<th class="num">Distance</th><th class="num">Compl.</th><th class="num">Fuel got/seen</th><th class="num">Flaps</th><th class="num">ms/step</th><th>Result</th></tr></thead><tbody>${rows}</tbody>`;
     $('mDl').href = rawUrl(run.id);
     $('modal').hidden = false;
@@ -711,7 +801,7 @@
     $('reportBtn').addEventListener('click', openReport);
     $('boardRefresh').addEventListener('click', refreshBoard);
     $('board').addEventListener('click', (e) => { const li = e.target.closest('li.entry'); if (li) loadRun(li.dataset.id); });
-    $('levelTable').addEventListener('click', (e) => { const row = e.target.closest('.lrow'); if (row) jumpTo(Number(row.dataset.i)); });
+    $('levelTable').addEventListener('click', (e) => { const row = e.target.closest('.lrow, .lhead'); if (row) jumpTo(Number(row.dataset.i)); });
     $('mBars').addEventListener('click', (e) => { const b = e.target.closest('.b'); if (b) jumpTo(Number(b.dataset.i)); });
     $('modalClose').addEventListener('click', closeReport);
     $('mClose2').addEventListener('click', closeReport);
@@ -777,7 +867,12 @@
       const sel = $('policySelect');
       sel.innerHTML = policies.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
       if (policies.includes('rollout_policy.py')) sel.value = 'rollout_policy.py';
-      $('playLevel').innerHTML = levels.map((c, i) => `<option value="${i}">Level ${c.level} · ${esc(c.name)}</option>`).join('');
+      let opts = '';
+      levels.forEach((c, i) => {
+        if (i % TIER_SIZE === 0) opts += `${i ? '</optgroup>' : ''}<optgroup label="Tier ${tierOf(c.level)} · ${esc(tierName(tierOf(c.level)))}">`;
+        opts += `<option value="${i}">Level ${c.level} · ${esc(c.name)}</option>`;
+      });
+      $('playLevel').innerHTML = opts + '</optgroup>';
       renderStrip();
       refreshBoard();
       const params = new URLSearchParams(location.search);

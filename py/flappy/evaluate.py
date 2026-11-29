@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import COAST, FLAP, DEFAULT_CONFIG, GameConfig
-from .course import NUM_LEVELS, load_levels
+from .course import LEVELS_PER_TIER, NUM_LEVELS, load_levels, tier_of
 from .env import FlappyEnv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -103,7 +103,8 @@ def run_level(policy, course, cfg: GameConfig = DEFAULT_CONFIG, time_limit=120.0
     fuel_passed = sum(1 for x, _ in course.fuel if x <= env.x)
     return {
         "type": "level",
-        "level": course.level, "name": course.name, "theme": course.theme,
+        "level": course.level, "tier": course.tier or tier_of(course.level),
+        "name": course.name, "theme": course.theme, "difficulty": course.difficulty,
         "L": course.L, "g": course.g, "p": course.p,
         "distance": distance,
         "completion": round(distance / course.L, 6),
@@ -138,7 +139,19 @@ def summarize(results, total_time=None):
         "flaps": sum(r["flaps"] for r in results),
         "errors": sum(1 for r in results if r["crash"] in ("error", "timeout")),
         "time_s": round(total_time, 3) if total_time is not None else None,
+        "tiers": summarize_tiers(results),
     }
+
+
+def summarize_tiers(results):
+    """Per-difficulty-tier breakdown: [{tier, n, cleared, mean_completion}, ...]."""
+    groups = {}
+    for r in results:
+        t = r.get("tier") or tier_of(r["level"])
+        groups.setdefault(t, []).append(r)
+    return [{"tier": t, "n": len(g), "cleared": sum(1 for r in g if r["completed"]),
+             "mean_completion": round(sum(r["completion"] for r in g) / len(g), 6)}
+            for t, g in sorted(groups.items())]
 
 
 def evaluate(policy_path, level_ids=None, out_path=None, cfg: GameConfig = DEFAULT_CONFIG,
@@ -226,6 +239,12 @@ def format_report(meta, results, summary, color=True):
         f"distance: {summary['total_distance']}/{summary['total_length']}   "
         f"time: {summary['time_s']:.1f}s"
     )
+    if len(summary.get("tiers") or []) > 1:
+        lines += ["", "  by difficulty tier:"]
+        for t in summary["tiers"]:
+            w = int(round(30 * t["mean_completion"]))
+            lines.append(f"    tier {t['tier']:>2}  {'█' * w + '·' * (30 - w)} {100 * t['mean_completion']:5.1f}%"
+                         f"   cleared {t['cleared']:>2}/{t['n']}")
     errs = [r for r in results if r["error"]]
     for r in errs[:3]:
         lines.append(_c(f"  level {r['level']} error: {r['error'].splitlines()[0]}", "31", color))
@@ -234,13 +253,18 @@ def format_report(meta, results, summary, color=True):
 
 
 def parse_levels(spec):
-    """'1-20' or '1,3,5' or '4' -> list of ints."""
+    """'1-200' or '1,3,5' or '4' or 'tier3' / 't3-4' -> list of ints."""
     ids = []
     for part in str(spec).split(","):
         part = part.strip()
         if not part:
             continue
-        if "-" in part:
+        if part.lower().startswith(("tier", "t")):
+            spec_t = part.lower().lstrip("tier")
+            a, _, b = spec_t.partition("-")
+            for t in range(int(a), int(b or a) + 1):
+                ids.extend(range((t - 1) * LEVELS_PER_TIER + 1, t * LEVELS_PER_TIER + 1))
+        elif "-" in part:
             a, b = part.split("-")
             ids.extend(range(int(a), int(b) + 1))
         else:
@@ -252,7 +276,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Evaluate a Flappy Airplanes policy file.")
     ap.add_argument("--policy", required=True, help="path to the policy .py file")
     ap.add_argument("--out", default=None, help="JSONL output path")
-    ap.add_argument("--levels", default="1-20", help="e.g. 1-20, 1,2,3")
+    ap.add_argument("--levels", default=f"1-{NUM_LEVELS}", help="e.g. 1-200, 1,2,3, tier3, t9-10")
     ap.add_argument("--time-limit", type=float, default=120.0, help="seconds per level")
     ap.add_argument("--name", default=None, help="display name of the policy")
     ap.add_argument("--quiet", action="store_true")

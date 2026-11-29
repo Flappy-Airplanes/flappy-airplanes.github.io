@@ -1,4 +1,4 @@
-/* Runs a submitted policy through the 20 levels inside the browser (Pyodide).
+/* Runs a submitted policy through the 200 levels inside the browser (Pyodide).
  * Uses the same flappy/ package as the local evaluator and streams the same
  * JSONL records back to the page, one message per line. */
 importScripts('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');
@@ -22,7 +22,7 @@ onmessage = async (e) => {
     const levels = await (await fetch(data + 'levels.json')).json();
     pyodide.FS.mkdirTree(`${ROOT}/levels`);
     for (const c of levels) {
-      pyodide.FS.writeFile(`${ROOT}/levels/level_${String(c.level).padStart(2, '0')}.json`, JSON.stringify(c));
+      pyodide.FS.writeFile(`${ROOT}/levels/level_${String(c.level).padStart(3, '0')}.json`, JSON.stringify(c));
     }
     const safe = filename.replace(/[^\w.-]/g, '_');
     pyodide.FS.mkdirTree(`${ROOT}/submissions`);

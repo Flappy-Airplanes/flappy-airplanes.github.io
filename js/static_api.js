@@ -11,6 +11,8 @@
   const here = document.currentScript.src;
   const DATA = new URL('../data/', here).href;
   const PY = new URL('../py/', here).href;
+  // revalidate data/code on every load so a redeploy shows up immediately (Pages caches for 10 min)
+  const fresh = (u) => realFetch(u, { cache: 'no-cache' });
   const WORKER = new URL('pyworker.js', here).href;
   const realFetch = window.fetch.bind(window);
 
@@ -80,7 +82,7 @@
 
   async function staticRuns() {
     if (!staticCache.has('__list__')) {
-      const r = await realFetch(DATA + 'runs.json');
+      const r = await fresh(DATA + 'runs.json');
       staticCache.set('__list__', r.ok ? await r.json() : []);
     }
     return staticCache.get('__list__');
@@ -89,9 +91,9 @@
   async function handle(path, query, init) {
     const method = ((init && init.method) || 'GET').toUpperCase();
     if (method === 'GET') {
-      if (path === '/api/levels') return realFetch(DATA + 'levels.json');
-      if (path === '/api/config') return realFetch(DATA + 'config.json');
-      if (path === '/api/policies') return realFetch(DATA + 'policies.json');
+      if (path === '/api/levels') return fresh(DATA + 'levels.json');
+      if (path === '/api/config') return fresh(DATA + 'config.json');
+      if (path === '/api/policies') return fresh(DATA + 'policies.json');
       if (path === '/api/runs') {
         const mine = [...jobs.values()].map((j) => ({
           id: j.id, policy: (j.meta && j.meta.policy) || j.id, started: j.meta && j.meta.started,
@@ -110,7 +112,7 @@
                         since, levels: job.levels.slice(since) });
         }
         if (!staticCache.has(id)) {
-          const r = await realFetch(DATA + 'runs/' + encodeURIComponent(id) + '.jsonl');
+          const r = await fresh(DATA + 'runs/' + encodeURIComponent(id) + '.jsonl');
           if (!r.ok) return json({ error: 'run not found' }, 404);
           staticCache.set(id, parseJsonl(await r.text()));
         }
@@ -123,7 +125,7 @@
         const body = JSON.parse((init && init.body) || '{}');
         if (body.policy) {
           const name = String(body.policy).split('/').pop();
-          const r = await realFetch(PY + 'policies/' + encodeURIComponent(name));
+          const r = await fresh(PY + 'policies/' + encodeURIComponent(name));
           if (!r.ok) return json({ error: `policies/${name} not found` }, 404);
           return json({ id: startJob(name, await r.text()) });
         }

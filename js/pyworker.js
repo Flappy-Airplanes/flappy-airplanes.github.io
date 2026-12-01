@@ -12,14 +12,14 @@ onmessage = async (e) => {
       stdout: (t) => postMessage({ type: 'log', text: t }),
       stderr: (t) => postMessage({ type: 'log', text: t }),
     });
-    const manifest = await (await fetch(py + 'manifest.json')).json();
+    const manifest = await (await fetch(py + 'manifest.json', { cache: 'no-cache' })).json();
     for (const rel of manifest) {
-      const text = await (await fetch(py + rel)).text();
+      const text = await (await fetch(py + rel, { cache: 'no-cache' })).text();
       const path = `${ROOT}/${rel}`;
       pyodide.FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
       pyodide.FS.writeFile(path, text);
     }
-    const levels = await (await fetch(data + 'levels.json')).json();
+    const levels = await (await fetch(data + 'levels.json', { cache: 'no-cache' })).json();
     pyodide.FS.mkdirTree(`${ROOT}/levels`);
     for (const c of levels) {
       pyodide.FS.writeFile(`${ROOT}/levels/level_${String(c.level).padStart(3, '0')}.json`, JSON.stringify(c));

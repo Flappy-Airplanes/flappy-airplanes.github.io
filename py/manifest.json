@@ -1,1 +1,1 @@
-["flappy/__init__.py", "flappy/config.py", "flappy/course.py", "flappy/env.py", "flappy/evaluate.py", "policies/random_policy.py", "policies/rollout_policy.py", "policies/template_policy.py"]
+["flappy/__init__.py", "flappy/config.py", "flappy/course.py", "flappy/env.py", "flappy/evaluate.py", "policies/pomcp_policy.py", "policies/random_policy.py", "policies/rollout_policy.py", "policies/template_policy.py"]
